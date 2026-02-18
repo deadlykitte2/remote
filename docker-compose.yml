@@ -1,0 +1,71 @@
+# Remote MikroTik Management - VPS (Ubuntu/Debian)
+# Usage: docker compose up -d
+# VPN: OpenVPN (default, all RouterOS) or WireGuard (RouterOS 7.16+). Set VPN_BACKEND in .env.
+
+services:
+  backend:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    environment:
+      - SECRET_KEY=${SECRET_KEY:-change-me-use-openssl-rand-hex-32}
+      - DATABASE_URL=sqlite+aiosqlite:///./data/remotemikrotik.db
+      - VPN_BACKEND=${VPN_BACKEND:-openvpn}
+      - OVPN_ENDPOINT_HOST=${OVPN_ENDPOINT_HOST:-localhost}
+      - OVPN_SERVER_PORT=${OVPN_SERVER_PORT:-1194}
+      - OVPN_CONFIG_DIR=/etc/openvpn
+      - WG_CONFIG_PATH=/etc/wireguard/wg0.conf
+      - WG_ENDPOINT_HOST=${WG_ENDPOINT_HOST:-localhost}
+      - WG_SERVER_PORT=${WG_SERVER_PORT:-51820}
+    volumes:
+      - backend_data:/app/data
+      - openvpn_config:/etc/openvpn
+      - wireguard_config:/etc/wireguard
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+    environment:
+      - BACKEND_URL=http://backend:8000
+    restart: unless-stopped
+
+  # OpenVPN server (used when VPN_BACKEND=openvpn). Backend writes server.conf + pki + ccd here.
+  openvpn:
+    build: ./openvpn-server
+    cap_add:
+      - NET_ADMIN
+    depends_on:
+      - backend
+    volumes:
+      - openvpn_config:/etc/openvpn
+    ports:
+      - "1194:1194/tcp"
+    restart: unless-stopped
+
+  # Optional: run WireGuard in a container (when VPN_BACKEND=wireguard).
+  wireguard:
+    image: linuxserver/wireguard:latest
+    cap_add:
+      - NET_ADMIN
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Europe/London
+    volumes:
+      - wireguard_config:/config
+    ports:
+      - "51820:51820/udp"
+    restart: unless-stopped
+    profiles:
+      - wireguard
+
+volumes:
+  backend_data:
+  openvpn_config:
+  wireguard_config:

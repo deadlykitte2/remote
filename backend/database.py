@@ -1,0 +1,35 @@
+import os
+from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
+from sqlalchemy.orm import DeclarativeBase
+from config import get_settings
+
+settings = get_settings()
+
+# Ensure SQLite directory exists
+if settings.database_url.startswith("sqlite"):
+    db_path = settings.database_url.split("///")[-1].rsplit("/", 1)[0]
+    if db_path and db_path != ".":
+        os.makedirs(db_path, exist_ok=True)
+
+engine = create_async_engine(
+    settings.database_url,
+    echo=settings.debug,
+)
+
+AsyncSessionLocal = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+async def get_db():
+    async with AsyncSessionLocal() as session:
+        try:
+            yield session
+            await session.commit()
+        except Exception:
+            await session.rollback()
+            raise
+        finally:
+            await session.close()
